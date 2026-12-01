@@ -1,0 +1,65 @@
+
+name: Build Nuga Native Engine
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "NugaNativeEngine_source_v2.zip"
+      - ".github/workflows/build.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find and extract source archive
+        run: |
+          mkdir native-src
+          unzip -q NugaNativeEngine_source_v2.zip -d native-src
+          PROJECT_DIR=$(find native-src -name settings.gradle -type f -print -quit | xargs dirname)
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project directory: $PROJECT_DIR"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android components
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Android library
+        run: |
+          gradle -p "$PROJECT_DIR" :engine:assembleRelease
+
+      - name: Convert library to DEX
+        run: |
+          mkdir -p dex-output
+          AAR="$PROJECT_DIR/engine/build/outputs/aar/engine-release.aar"
+          unzip -p "$AAR" classes.jar > classes.jar
+          "$ANDROID_HOME/build-tools/35.0.0/d8" \
+            --lib "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --min-api 23 \
+            --output dex-output \
+            classes.jar
+          cp dex-output/classes.dex nuga_native.dex
+
+      - name: Upload DEX
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nuga-Native-Engine-DEX
+          path: nuga_native.dex
